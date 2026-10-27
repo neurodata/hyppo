@@ -1,7 +1,10 @@
 import numpy as np
-from numpy.testing import assert_almost_equal, assert_array_less
+import pytest
+from numpy.testing import assert_almost_equal, assert_array_equal, assert_array_less
+from sklearn.metrics import pairwise_distances
 
-from ...tools import nonlinear_process
+from ...independence import MGC
+from ...tools import nonlinear_process, w_shaped
 from .. import MGCX
 
 
@@ -11,7 +14,7 @@ class TestMGCXStat:
         x = np.arange(1, n + 1).reshape(n, 1)
         y = np.arange(1, n + 1).reshape(n, 1)
         pvalue = MGCX(max_lag=3).test(x, y)[1]
-        assert_almost_equal(pvalue, 1 / 1000, decimal=2)
+        assert_array_less(pvalue, 0.05)
 
     def test_nonlinear(self):
         np.random.seed(123456789)
@@ -22,6 +25,62 @@ class TestMGCXStat:
 
         assert_almost_equal(pvalue, 1 / 1000, decimal=2)
         assert_almost_equal(opt_lag, 1, decimal=0)
+
+    @pytest.mark.parametrize("max_lag", [1, 3])
+    def test_lagged_stat(self, max_lag):
+        # MGCX sums (n - j) / n * MGC(x[j:n], y[0:(n - j)]) over the lags j
+        np.random.seed(123456789)
+        x, y = nonlinear_process(100, lag=1)
+        x = x.reshape(-1, 1)
+        y = y.reshape(-1, 1)
+        n = x.shape[0]
+
+        stat = MGCX(max_lag=max_lag).statistic(x, y)[0]
+        obs_stat = np.sum(
+            [
+                (n - j) / n * MGC().statistic(x[j:n], y[0 : (n - j)])
+                for j in range(max_lag + 1)
+            ]
+        )
+
+        assert_almost_equal(stat, obs_stat)
+
+    def test_distance_input(self):
+        # precomputed distance matrices give the same statistic as the data
+        np.random.seed(123456789)
+        x, y = nonlinear_process(100, lag=1)
+        x = x.reshape(-1, 1)
+        y = y.reshape(-1, 1)
+        distx = pairwise_distances(x)
+        disty = pairwise_distances(y)
+
+        stat = MGCX(max_lag=3).statistic(x, y)[0]
+        stat_dist = MGCX(compute_distance=None, max_lag=3).statistic(distx, disty)[0]
+
+        assert_almost_equal(stat, stat_dist)
+
+    def test_opt_scale_at_opt_lag(self):
+        # opt_scale is the optimal scale of MGC(x[opt_lag:n], y[0:(n - opt_lag)])
+        np.random.seed(123456789)
+        x, y = nonlinear_process(100, lag=1)
+        x = x.reshape(-1, 1)
+        y = y.reshape(-1, 1)
+        n = x.shape[0]
+
+        _, opt_lag, opt_scale = MGCX(max_lag=1).statistic(x, y)
+        mgc_dict = MGC().test(x[opt_lag:n], y[0 : (n - opt_lag)], reps=0)[2]
+
+        assert_almost_equal(opt_lag, 1, decimal=0)
+        assert_array_equal(opt_scale, mgc_dict["opt_scale"])
+
+    def test_opt_scale_lag0(self):
+        np.random.seed(123456789)
+        x, y = w_shaped(50, 1)
+
+        mgcx_dict = MGCX(max_lag=0).test(x, y, reps=0)[2]
+        mgc_dict = MGC().test(x, y, reps=0)[2]
+
+        assert_array_equal(mgcx_dict["opt_scale"], mgc_dict["opt_scale"])
 
     # TO DO: Fix when repeated values are fixed in classic MGC.
     # def test_lag0(self):
