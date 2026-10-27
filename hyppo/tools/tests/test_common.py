@@ -276,6 +276,25 @@ class TestHelper:
         assert_array_equal(kernx, kernx_comp)
         assert_array_equal(kerny, kerny_comp)
 
+    def test_kern_median_bandwidth(self):
+        # the median heuristic sets the bandwidth of each input separately, so
+        # the gaussian kernel matrix of a rescaled copy is unchanged
+        np.random.seed(123456789)
+        x = np.random.normal(size=(100, 2))
+
+        kernx, kerny = compute_kern(x, 3 * x)
+        assert_allclose(kerny, kernx)
+
+        kernx, kerny, kernz = multi_compute_kern(x, 3 * x, 0.5 * x)
+        assert_allclose(kerny, kernx)
+        assert_allclose(kernz, kernx)
+
+        # a given gamma is used for every input
+        kernx, kerny = compute_kern(x, 3 * x, gamma=0.5)
+        assert_allclose(kerny, pairwise_kernels(3 * x, metric="rbf", gamma=0.5))
+        kernx, kerny = multi_compute_kern(x, 3 * x, gamma=0.5)
+        assert_allclose(kerny, pairwise_kernels(3 * x, metric="rbf", gamma=0.5))
+
     def test_permtest(self):
         x, y = linear(100, 1)
 

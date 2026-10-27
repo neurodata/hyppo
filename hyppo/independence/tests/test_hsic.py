@@ -28,6 +28,21 @@ class TestHsicStat:
         assert_almost_equal(stat, 1.0, decimal=2)
         assert_almost_equal(pvalue, 1 / 1000, decimal=2)
 
+    def test_symmetric(self):
+        # the median heuristic sets the bandwidth of each input separately
+        np.random.seed(123456789)
+        x = np.random.normal(size=(100, 1))
+        y = np.exp(x + 0.5 * np.random.normal(size=(100, 1)))
+
+        assert_almost_equal(Hsic().statistic(x, y), Hsic().statistic(y, x))
+
+    @pytest.mark.parametrize("bias", [False, True])
+    def test_rescaled_copy(self, bias):
+        np.random.seed(123456789)
+        x = np.random.normal(size=(100, 1))
+
+        assert_almost_equal(Hsic(bias=bias).statistic(x, 3 * x), 1.0)
+
     @pytest.mark.parametrize("n", [100, 200])
     def test_rep(self, n):
         x, y = linear(n, 1)

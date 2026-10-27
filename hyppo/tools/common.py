@@ -281,6 +281,21 @@ def _check_kernmat(x, y):
         )
 
 
+def _median_gamma(x, workers=1):
+    """Gaussian kernel ``gamma`` from the median heuristic for one input."""
+    l2 = pairwise_distances(x, metric="l2", n_jobs=workers)
+    n = l2.shape[0]
+    # compute median of off diagonal elements
+    med = np.median(
+        np.lib.stride_tricks.as_strided(
+            l2, (n - 1, n + 1), (l2.itemsize * (n + 1), l2.itemsize)
+        )[:, 1:]
+    )
+    # prevents division by zero when used on label vectors
+    med = med if med else 1
+    return 1.0 / (2 * (med**2))
+
+
 def compute_kern(x, y, metric="gaussian", workers=1, **kwargs):
     """
     Kernel similarity matrices for the inputs.
@@ -303,7 +318,9 @@ def compute_kern(x, y, metric="gaussian", workers=1, **kwargs):
             ``"polynomial"``, ``"rbf"``,
             ``"laplacian"``, ``"sigmoid"``, ``"cosine"``]
 
-        Note ``"rbf"`` and ``"gaussian"`` are the same metric.
+        Note ``"rbf"`` and ``"gaussian"`` are the same metric. Unless ``gamma`` is
+        given, their bandwidth is set by the median heuristic, separately for each
+        input: the median distance between that input's samples.
         Set to ``None`` or ``"precomputed"`` if ``x`` and ``y`` are already similarity
         matrices. To call a custom function, either create the similarity matrix
         before-hand or create a function of the form :func:`metric(x, **kwargs)`
@@ -324,19 +341,12 @@ def compute_kern(x, y, metric="gaussian", workers=1, **kwargs):
     """
     if not metric:
         metric = "precomputed"
+    kwargsx = kwargsy = kwargs
     if metric in ["gaussian", "rbf"]:
         if "gamma" not in kwargs:
-            l2 = pairwise_distances(x, metric="l2", n_jobs=workers)
-            n = l2.shape[0]
-            # compute median of off diagonal elements
-            med = np.median(
-                np.lib.stride_tricks.as_strided(
-                    l2, (n - 1, n + 1), (l2.itemsize * (n + 1), l2.itemsize)
-                )[:, 1:]
-            )
-            # prevents division by zero when used on label vectors
-            med = med if med else 1
-            kwargs["gamma"] = 1.0 / (2 * (med**2))
+            # median heuristic, with a separate bandwidth for each input
+            kwargsx = {**kwargs, "gamma": _median_gamma(x, workers)}
+            kwargsy = {**kwargs, "gamma": _median_gamma(y, workers)}
         metric = "rbf"
     if callable(metric):
         simx = metric(x, **kwargs)
@@ -345,8 +355,8 @@ def compute_kern(x, y, metric="gaussian", workers=1, **kwargs):
             simx, simy
         )  # verify whether matrix is correct, built into sklearn func
     else:
-        simx = pairwise_kernels(x, metric=metric, n_jobs=workers, **kwargs)
-        simy = pairwise_kernels(y, metric=metric, n_jobs=workers, **kwargs)
+        simx = pairwise_kernels(x, metric=metric, n_jobs=workers, **kwargsx)
+        simy = pairwise_kernels(y, metric=metric, n_jobs=workers, **kwargsy)
     return simx, simy
 
 
@@ -387,7 +397,9 @@ def multi_compute_kern(*args, metric="gaussian", workers=1, **kwargs):
             ``"polynomial"``, ``"rbf"``,
             ``"laplacian"``, ``"sigmoid"``, ``"cosine"``]
 
-        Note ``"rbf"`` and ``"gaussian"`` are the same metric.
+        Note ``"rbf"`` and ``"gaussian"`` are the same metric. Unless ``gamma`` is
+        given, their bandwidth is set by the median heuristic, separately for each
+        input: the median distance between that input's samples.
         Set to ``None`` or ``"precomputed"`` if ``x`` and ``y`` are already similarity
         matrices. To call a custom function, either create the similarity matrix
         before-hand or create a function of the form :func:`metric(x, **kwargs)`
@@ -409,19 +421,13 @@ def multi_compute_kern(*args, metric="gaussian", workers=1, **kwargs):
     """
     if not metric:
         metric = "precomputed"
+    mat_kwargs = [kwargs] * len(args)
     if metric in ["gaussian", "rbf"]:
         if "gamma" not in kwargs:
-            l2 = pairwise_distances(args[0], metric="l2", n_jobs=workers)
-            n = l2.shape[0]
-            # compute median of off diagonal elements
-            med = np.median(
-                np.lib.stride_tricks.as_strided(
-                    l2, (n - 1, n + 1), (l2.itemsize * (n + 1), l2.itemsize)
-                )[:, 1:]
-            )
-            # prevents division by zero when used on label vectors
-            med = med if med else 1
-            kwargs["gamma"] = 1.0 / (2 * (med**2))
+            # median heuristic, with a separate bandwidth for each input
+            mat_kwargs = [
+                {**kwargs, "gamma": _median_gamma(mat, workers)} for mat in args
+            ]
         metric = "rbf"
     if callable(metric):
         sim_mats = []
@@ -432,8 +438,8 @@ def multi_compute_kern(*args, metric="gaussian", workers=1, **kwargs):
         _multi_check_kernmat(*sim_matrices)
     else:
         sim_mats = []
-        for mat in args:
-            sim_mat = pairwise_kernels(mat, metric=metric, n_jobs=workers, **kwargs)
+        for mat, kwargs_mat in zip(args, mat_kwargs):
+            sim_mat = pairwise_kernels(mat, metric=metric, n_jobs=workers, **kwargs_mat)
             sim_mats.append(sim_mat)
         sim_matrices = tuple(sim_mats)
     return sim_matrices

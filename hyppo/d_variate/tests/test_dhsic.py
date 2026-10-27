@@ -17,6 +17,16 @@ class TestdHsicStat:
         assert_almost_equal(stat, obs_stat, decimal=2)
         assert_almost_equal(pvalue, obs_pvalue, decimal=2)
 
+    def test_rescaled_input(self):
+        # the median heuristic sets the bandwidth of each input separately
+        np.random.seed(123456789)
+        x = np.random.normal(size=(100, 1))
+        y = np.random.normal(size=(100, 1))
+        stat = dHsic().statistic(x, y)
+
+        assert_almost_equal(dHsic().statistic(x, 3 * y), stat)
+        assert_almost_equal(dHsic().statistic(3 * x, y), stat)
+
 
 class TestdHsicTypeIError:
     def test_oned(self):
