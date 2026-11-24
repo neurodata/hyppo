@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_almost_equal
+from sklearn.metrics import pairwise_distances
 
 from ...independence import Dcorr
 from ...tools import cross_corr_ar, nonlinear_process
@@ -63,3 +64,36 @@ class TestDcorrXStat:
         statx = DcorrX(max_lag=0).test(x, y, reps=0)[0]
 
         assert_almost_equal(stat, statx, decimal=2)
+
+    @pytest.mark.parametrize("max_lag", [1, 3])
+    def test_lagged_stat(self, max_lag):
+        # DcorrX sums (n - j) / n * Dcorr(x[j:n], y[0:(n - j)]) over the lags j
+        np.random.seed(123456789)
+        x, y = nonlinear_process(100, lag=1)
+        x = x.reshape(-1, 1)
+        y = y.reshape(-1, 1)
+        n = x.shape[0]
+
+        stat = DcorrX(max_lag=max_lag).statistic(x, y)[0]
+        obs_stat = np.sum(
+            [
+                (n - j) / n * Dcorr().statistic(x[j:n], y[0 : (n - j)])
+                for j in range(max_lag + 1)
+            ]
+        )
+
+        assert_almost_equal(stat, obs_stat)
+
+    def test_distance_input(self):
+        # precomputed distance matrices give the same statistic as the data
+        np.random.seed(123456789)
+        x, y = nonlinear_process(100, lag=1)
+        x = x.reshape(-1, 1)
+        y = y.reshape(-1, 1)
+        distx = pairwise_distances(x)
+        disty = pairwise_distances(y)
+
+        stat = DcorrX(max_lag=3).statistic(x, y)[0]
+        stat_dist = DcorrX(compute_distance=None, max_lag=3).statistic(distx, disty)[0]
+
+        assert_almost_equal(stat, stat_dist)

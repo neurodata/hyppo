@@ -87,15 +87,14 @@ def compute_stat(x, y, indep_test, compute_distance, max_lag, **kwargs):
     # calculate distance matrices
     distx, disty = compute_dist(x, y, metric=compute_distance, **kwargs)
 
-    # calculate dep_lag when max_lag is 0
+    # the distance matrices of x[j:n] and y[0:(n-j)] are blocks of distx and disty,
+    # so the test is run on precomputed distances at every lag
     dep_lag = []
-    indep_test = indep_test(compute_distance=compute_distance, **kwargs)
-    indep_test_stat = indep_test.statistic(x, y)
-    dep_lag.append(indep_test_stat)
+    indep_test = indep_test(compute_distance=None)
 
     # loop over time points and find max test statistic
     n = distx.shape[0]
-    for j in range(1, max_lag + 1):
+    for j in range(max_lag + 1):
         slice_distx = distx[j:n, j:n]
         slice_disty = disty[0 : (n - j), 0 : (n - j)]
         stat = indep_test.statistic(slice_distx, slice_disty)
@@ -118,7 +117,7 @@ def compute_scale_at_lag(x, y, opt_lag, compute_distance, **kwargs):
     slice_distx = distx[opt_lag:n, opt_lag:n]
     slice_disty = disty[0 : (n - opt_lag), 0 : (n - opt_lag)]
 
-    mgc = MGC()
+    mgc = MGC(compute_distance=None)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore")
         try:
