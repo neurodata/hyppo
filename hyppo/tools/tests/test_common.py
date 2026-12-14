@@ -535,3 +535,57 @@ class TestSingleMatrixFns:
         df_with_nan = pd.DataFrame({"A": [1, 2, 3], "B": [4, np.nan, 6]})
         with pytest.raises(ValueError, match="The input contains nan values"):
             contains_nan(df_with_nan)
+
+
+@pytest.mark.parametrize("permutation", [perm_test, multi_perm_test])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_permutation_counts_roundoff_ties(monkeypatch, permutation, dtype, sign):
+    from .. import common
+
+    stat = dtype(sign / 2)
+    rounded_below = np.nextafter(stat, dtype(-np.inf))
+    clearly_below = dtype(stat - 1000 * np.finfo(dtype).eps * abs(stat))
+    null_dist = np.array([rounded_below, clearly_below, stat, dtype(1)], dtype=dtype)
+    values = iter(null_dist)
+
+    def calc_stat(*_):
+        return stat
+
+    samples = np.arange(4)[:, None]
+
+    if permutation is perm_test:
+        monkeypatch.setattr(common, "_perm_stat", lambda *args: next(values))
+    else:
+        monkeypatch.setattr(common, "_multi_perm_stat", lambda *args: next(values))
+
+    observed, pvalue, sampled = permutation(calc_stat, samples, samples, reps=4)
+    assert_equal(observed, stat)
+    assert_array_equal(sampled, null_dist)
+    assert_equal(pvalue, 4 / 5)
+
+
+@pytest.mark.parametrize(
+    "stat,null_dist,expected",
+    [
+        (0.0, np.array([np.nextafter(0.0, -1), 0.0, 1.0]), 3 / 4),
+        (np.inf, np.array([1.0, np.inf, -np.inf]), 2 / 4),
+        (-np.inf, np.array([-1.0, np.inf, -np.inf]), 4 / 4),
+        (
+            np.finfo(float).min,
+            np.array([-np.inf, np.finfo(float).min, -1.0]),
+            3 / 4,
+        ),
+        (np.int64(2**54), np.array([2**54 - 1, 2**54, 2**54 + 1]), 3 / 4),
+    ],
+)
+def test_permutation_keeps_exact_zero_infinite_and_integer_comparisons(
+    monkeypatch, stat, null_dist, expected
+):
+    from .. import common
+
+    values = iter(null_dist)
+    monkeypatch.setattr(common, "_perm_stat", lambda *args: next(values))
+    samples = np.arange(3)[:, None]
+    _, pvalue, _ = perm_test(lambda *_: stat, samples, samples, reps=3)
+    assert_equal(pvalue, expected)
