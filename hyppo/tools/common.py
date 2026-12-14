@@ -668,6 +668,19 @@ def _perm_stat(
     return perm_stat
 
 
+def _permutation_pvalue(stat, null_dist):
+    """Count one-sided tail values, treating floating-point near-ties as equal."""
+    threshold = stat
+    dtype = np.result_type(np.asarray(stat).dtype, null_dist.dtype)
+    if np.issubdtype(dtype, np.floating) and np.isfinite(stat):
+        # Match scipy.stats.permutation_test's relative tolerance for roundoff.
+        finfo = np.finfo(dtype)
+        tolerance = 100 * finfo.eps * abs(stat)
+        # A finite statistic should never tie with negative infinity.
+        threshold = max(stat, finfo.min + tolerance) - tolerance
+    return (1 + (null_dist >= threshold).sum()) / (1 + len(null_dist))
+
+
 def perm_test(
     calc_stat,
     x,
@@ -686,7 +699,8 @@ def perm_test(
     This process is completed by first randomly permuting :math:`y` to estimate the null
     distribution and then calculating the probability of observing a test
     statistic, under the null, at least as extreme as the observed test
-    statistic.
+    statistic. Floating-point null statistics within a relative tolerance of 100
+    machine epsilons of the observed statistic are counted as ties.
 
     Parameters
     ----------
@@ -758,7 +772,7 @@ def perm_test(
             ]
         )
     )
-    pvalue = (1 + (null_dist >= stat).sum()) / (1 + reps)
+    pvalue = _permutation_pvalue(stat, null_dist)
 
     return stat, pvalue, null_dist
 
@@ -782,6 +796,9 @@ def _multi_perm_stat(calc_stat, *args):
 def multi_perm_test(calc_stat, *args, reps=1000, workers=1):
     """
     Permutation test for the p-value of a nonparametric test with multiple variables.
+
+    Floating-point null statistics within a relative tolerance of 100 machine
+    epsilons of the observed statistic are counted as ties.
 
     Parameters
     ----------
@@ -817,7 +834,7 @@ def multi_perm_test(calc_stat, *args, reps=1000, workers=1):
             [delayed(_multi_perm_stat)(calc_stat, *args) for _ in range(reps)]
         )
     )
-    pvalue = (1 + (null_dist >= stat).sum()) / (1 + reps)
+    pvalue = _permutation_pvalue(stat, null_dist)
 
     return stat, pvalue, null_dist
 
