@@ -12,7 +12,8 @@ class _CheckInputs:
         self.z = z
         self.reps = reps
         self.max_dims = max_dims
-        self.ignore_z_var = ignore_z_var # to allow for constant z input
+        self.ignore_z_var = ignore_z_var  # to allow for constant z input
+        self.is_zero_variance = False
 
     def __call__(self):
         check_ndarray_xyz(self.x, self.y, self.z)
@@ -85,11 +86,8 @@ class _CheckInputs:
             raise ValueError("Number of samples is too low")
 
     def _check_variance(self):
-        if np.var(self.x) == 0:
-        # or np.var(self.y) == 0 or np.var(self.z) == 0:
-            raise ValueError("Test cannot be run. Input array x has 0 variance.")
-        if np.var(self.y) == 0:
-            raise ValueError("Test cannot be run. Input array y has 0 variance")
-        if not self.ignore_z_var:
-            if np.var(self.z) == 0:
-                raise ValueError("Test cannot be run. Input array z has 0 variance")
+        self.is_zero_variance = (
+            np.var(self.x) == 0
+            or np.var(self.y) == 0
+            or (not self.ignore_z_var and np.var(self.z) == 0)
+        )
