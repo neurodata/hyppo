@@ -87,25 +87,22 @@ def compute_stat(x, y, indep_test, compute_distance, max_lag, **kwargs):
     # calculate distance matrices
     distx, disty = compute_dist(x, y, metric=compute_distance, **kwargs)
 
-    # calculate dep_lag when max_lag is 0
-    dep_lag = []
+    # Every lag uses a slice of the same distance matrices. Computing
+    # distances again would compare distance profiles instead of samples.
     indep_test = indep_test(compute_distance=None, **kwargs)
-    indep_test_stat = indep_test.statistic(distx, disty)
-    dep_lag.append(indep_test_stat)
+    dep_lag = []
 
     # loop over time points and find max test statistic
     n = distx.shape[0]
-    for j in range(1, max_lag + 1):
+    for j in range(max_lag + 1):
         slice_distx = distx[j:n, j:n]
         slice_disty = disty[0 : (n - j), 0 : (n - j)]
-        try:
+        # A constant block has only zero pairwise distances. It contributes
+        # nothing, even if both full time series have nonzero variance.
+        if not slice_distx.any() or not slice_disty.any():
+            stat = 0.0
+        else:
             stat = indep_test.statistic(slice_distx, slice_disty)
-        except IndexError as e:
-            print("ERROR on slice_distx:")
-            print(slice_distx)
-            print("ERROR on slice_disty:")
-            print(slice_disty)
-            raise e
         dep_lag.append((n - j) * stat / n)
 
     # calculate optimal lag and test statistic
@@ -125,13 +122,15 @@ def compute_scale_at_lag(x, y, opt_lag, compute_distance, **kwargs):
     slice_distx = distx[opt_lag:n, opt_lag:n]
     slice_disty = disty[0 : (n - opt_lag), 0 : (n - opt_lag)]
 
-    mgc = MGC()
+    if not slice_distx.any() or not slice_disty.any():
+        return (n - opt_lag, n - opt_lag)
+
+    mgc = MGC(compute_distance=None)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore")
         try:
             opt_scale = mgc.test(slice_distx, slice_disty, reps=0)[2]["opt_scale"]
         except ValueError:
-            # test cannot be run due to zero variance
-            opt_scale = [np.nan, np.nan]
+            opt_scale = (slice_distx.shape[0], slice_disty.shape[0])
 
     return opt_scale

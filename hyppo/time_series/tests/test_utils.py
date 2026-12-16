@@ -2,7 +2,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_raises
 
-from .._utils import _CheckInputs
+from ...independence import Dcorr, MGC
+from ...tools import compute_dist
+from .._utils import _CheckInputs, compute_scale_at_lag, compute_stat
 
 
 class TestErrorWarn:
@@ -51,3 +53,29 @@ class TestErrorWarn:
         # raises error if reps is negative
         x = np.arange(20)
         assert_raises(ValueError, _CheckInputs(x, x, reps=1000, max_lag=max_lag))
+
+
+@pytest.mark.parametrize("test", [Dcorr, MGC])
+def test_lagged_distances(test):
+    x = np.array([1, 0, 3, 2, 4, 2, 7, 3]).reshape(-1, 1)
+    y = np.array([0, 3, 2, 4, 2, 7, 3, 6]).reshape(-1, 1)
+    expected = [test().statistic(x, y), 7 / 8 * test().statistic(x[1:], y[:-1])]
+    stat, lag = compute_stat(x, y, test, "euclidean", 1)
+    assert stat == pytest.approx(sum(expected))
+    assert lag == np.argmax(expected)
+    dx, dy = compute_dist(x, y)
+    assert compute_stat(dx, dy, test, None, 1) == pytest.approx((stat, lag))
+
+
+@pytest.mark.parametrize("test", [Dcorr, MGC])
+@pytest.mark.parametrize("constant_x", [True, False])
+def test_zero_variance_lag(test, constant_x):
+    x = np.arange(8).reshape(-1, 1)
+    y = x.copy()
+    if constant_x:
+        x[1:] = 0
+    else:
+        y[:-1] = 0
+    stat, lag = compute_stat(x, y, test, "euclidean", 1)
+    assert stat == pytest.approx(test().statistic(x, y))
+    assert compute_scale_at_lag(x, y, 1, "euclidean") == (7, 7)
