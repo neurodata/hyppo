@@ -10,8 +10,12 @@ class TestMGCXStat:
         n = 10
         x = np.arange(1, n + 1).reshape(n, 1)
         y = np.arange(1, n + 1).reshape(n, 1)
-        pvalue = MGCX(max_lag=3).test(x, y)[1]
-        assert_almost_equal(pvalue, 1 / 1000, decimal=2)
+        stat, pvalue, result = MGCX(max_lag=3).test(x, y, reps=1000, random_state=42)
+        # All four raw-sample lag correlations are one. With this seed, 17
+        # block permutations tie the observed weighted sum.
+        assert_almost_equal(stat, 1 + 0.9 + 0.8 + 0.7)
+        assert result["opt_lag"] == 0
+        assert pvalue == 18 / 1001
 
     def test_nonlinear(self):
         np.random.seed(123456789)
