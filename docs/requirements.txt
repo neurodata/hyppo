@@ -10,6 +10,6 @@ myst_parser
 matplotlib
 seaborn
 sphinxcontrib-bibtex>=2.2.0
-docutils==0.17.1
+docutils==0.23.1
 sphinx_sitemap
 Jinja2<3.1
